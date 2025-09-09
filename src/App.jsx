@@ -1,107 +1,48 @@
 import { useState } from "react";
 import BarcodeScannerComponent from "react-qr-barcode-scanner";
 
-export default function App() {
+function App() {
   const [result, setResult] = useState(null);
-  const [savedItems, setSavedItems] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [savedItems, setSavedItems] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null);
 
-// Lookup by UPC
-const handleDetected = async (upc) => {
-  setLoading(true);
-  setError(null);
-  try {
-    const res = await fetch(`/api/lookup/${upc}`);
-    if (!res.ok) throw new Error("Lookup failed");
-    const data = await res.json();
-    setResult(data);
-  } catch (err) {
-    setError(err.message);
-  } finally {
-    setLoading(false);
-  }
-};
-
-// Manual Search
-const handleManualSearch = async () => {
-  if (!searchQuery.trim()) return;
-  setLoading(true);
-  setError(null);
-  try {
-    const res = await fetch(`/api/search/${encodeURIComponent(searchQuery)}`);
-    if (!res.ok) throw new Error("Search failed");
-    const data = await res.json();
-    setResult(data);
-  } catch (err) {
-    setError(err.message);
-  } finally {
-    setLoading(false);
-  }
-};
-
-// Save Item
-const saveItem = async (item) => {
-  try {
-    const res = await fetch("/api/save", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(item),
-    });
-    if (!res.ok) throw new Error("Save failed");
-    const data = await res.json();
-    setSavedItems(data.items);
-  } catch (err) {
-    setError(err.message);
-  }
-};
-
-
-
-  /*
-  // Barcode scan handler
-  const handleDetected = async (upc) => {
+  // Handle barcode detection
+  const handleDetected = async (code) => {
     setLoading(true);
-    setError("");
+    setError(null);
     try {
-      const res = await fetch(`/api/lookup/${upc}`);
-      if (!res.ok) throw new Error("Network response not ok");
+      const res = await fetch(`/api/lookup/${code}`);
+      if (!res.ok) throw new Error("Lookup failed");
       const data = await res.json();
-      console.log("Barcode lookup result:", data);
       setResult(data);
     } catch (err) {
-      console.error("Lookup failed:", err);
-      setError("Failed to fetch item details");
-      setResult(null);
+      setError(err.message);
     } finally {
       setLoading(false);
     }
   };
 
-  // Manual search handler
+  // Handle manual search
   const handleManualSearch = async () => {
     if (!searchQuery.trim()) return;
     setLoading(true);
-    setError("");
+    setError(null);
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
-      if (!res.ok) throw new Error("Network response not ok");
+      const res = await fetch(`/api/search/${encodeURIComponent(searchQuery)}`);
+      if (!res.ok) throw new Error("Search failed");
       const data = await res.json();
-      console.log("Manual search result:", data);
       setResult(data);
     } catch (err) {
-      console.error("Search failed:", err);
-      setError("Failed to fetch search results");
-      setResult(null);
+      setError(err.message);
     } finally {
       setLoading(false);
     }
   };
 
-  // Save item to collection
+  // Save item
   const saveItem = async (item) => {
-    setSavedItems((prev) => [...prev, item]);
     try {
       const res = await fetch("/api/save", {
         method: "POST",
@@ -109,11 +50,11 @@ const saveItem = async (item) => {
         body: JSON.stringify(item),
       });
       const data = await res.json();
-      console.log("Saved item response:", data);
+      setSavedItems(data.items);
     } catch (err) {
-      console.error("Failed to save item:", err);
+      console.error("Save failed:", err);
     }
-  };*/
+  };
 
   return (
     <div className="min-h-screen bg-gray-50 p-6">
@@ -153,17 +94,22 @@ const saveItem = async (item) => {
         </div>
       </div>
 
-      {/* Loading & Error */}
+      {/* Display result */}
       {loading && (
         <p className="text-center text-blue-600 font-medium mb-4">Loading...</p>
       )}
-      {error && <p className="text-center text-red-600 font-medium mb-4">{error}</p>}
 
-      {/* Display result */}
+      {error && (
+        <p className="text-center text-red-600 font-medium mb-4">{error}</p>
+      )}
       {result && (
         <div className="max-w-md mx-auto bg-white p-4 rounded-xl shadow mb-6">
           <h3 className="text-lg font-bold">{result.title || result.query}</h3>
-          {result.upc && <p>UPC: {result.upc}</p>}
+          {result.code && (
+            <p>
+              {result.identifierType}: {result.code}
+            </p>
+          )}
           <p>Avg Price: ${result.avgPrice ?? "N/A"}</p>
           <button
             onClick={() => saveItem(result)}
@@ -175,11 +121,9 @@ const saveItem = async (item) => {
       )}
 
       {/* Saved List */}
-      <div className="max-w-md mx-auto bg-white p-4 rounded-xl shadow">
-        <h2 className="text-xl font-semibold mb-2">Saved List</h2>
-        {savedItems.length === 0 ? (
-          <p className="text-gray-500">No items saved yet.</p>
-        ) : (
+      {savedItems.length > 0 && (
+        <div className="max-w-md mx-auto bg-white p-4 rounded-xl shadow">
+          <h2 className="text-xl font-semibold mb-2">Saved List</h2>
           <ul className="space-y-2">
             {savedItems.map((item, i) => (
               <li
@@ -191,10 +135,10 @@ const saveItem = async (item) => {
               </li>
             ))}
           </ul>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
 
-
+export default App; 
