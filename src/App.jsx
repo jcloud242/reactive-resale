@@ -1,116 +1,153 @@
-import { useState } from "react";
-import BarcodeScannerComponent from "react-qr-barcode-scanner";
+import React, { useState, useEffect } from "react";
+import axios from "axios";
+import BarcodeScannerComponent from "react-qr-barcode-scanner"; // Using barcode scanner library
 
-function App() {
+const App = () => {
+  const [barcode, setBarcode] = useState("");
+  const [manualQuery, setManualQuery] = useState("");
+  const [condition, setCondition] = useState("all");
   const [result, setResult] = useState(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [savedItems, setSavedItems] = useState([]);
+  const [saved, setSaved] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState("");
+  const [showScanner, setShowScanner] = useState(false);
 
-  // Handle barcode detection
-  const handleDetected = async (code) => {
+  const conditionOptions = [
+    { value: "all", label: "All Conditions" },
+    { value: "new", label: "New" },
+    { value: "like new", label: "Like New" },
+    { value: "very good", label: "Very Good" },
+    { value: "good", label: "Good" },
+    { value: "acceptable", label: "Acceptable" },
+  ];
+
+  const handleLookup = async (code) => {
+    if (!code) return;
     setLoading(true);
-    setError(null);
+    setError("");
     try {
-      const res = await fetch(`/api/lookup/${code}`);
-      if (!res.ok) throw new Error("Lookup failed");
-      const data = await res.json();
-      setResult(data);
-    } catch (err) {
-      setError(err.message);
+      const res = await axios.get(`/api/lookup/${code}?condition=${condition}`);
+      setResult(res.data);
+    } catch {
+      setError("Lookup failed.");
     } finally {
       setLoading(false);
     }
   };
 
-  // Handle manual search
-  const handleManualSearch = async () => {
-    if (!searchQuery.trim()) return;
+  const handleSearch = async () => {
+    if (!manualQuery) return;
     setLoading(true);
-    setError(null);
+    setError("");
     try {
-      const res = await fetch(`/api/search/${encodeURIComponent(searchQuery)}`);
-      if (!res.ok) throw new Error("Search failed");
-      const data = await res.json();
-      setResult(data);
-    } catch (err) {
-      setError(err.message);
+      const res = await axios.get(
+        `/api/search/${encodeURIComponent(manualQuery)}?condition=${condition}`
+      );
+      setResult(res.data);
+      setBarcode(""); // Clear barcode input after manual search
+    } catch {
+      setError("Search failed.");
     } finally {
       setLoading(false);
     }
   };
 
-  // Save item
   const saveItem = async (item) => {
-    try {
-      const res = await fetch("/api/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(item),
-      });
-      const data = await res.json();
-      setSavedItems(data.items);
-    } catch (err) {
-      console.error("Save failed:", err);
-    }
+    const res = await axios.post("/api/save", item);
+    setSaved(res.data.items);
   };
+
+  useEffect(() => {
+    axios.get("/api/saved").then((res) => setSaved(res.data));
+  }, []);
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
-      <h1 className="text-3xl font-bold text-center text-blue-600 mb-6">
-        Resale MVP
-      </h1>
+    <div className="p-4 max-w-2xl mx-auto">
+      <h1 className="text-2xl font-bold mb-4 text-center">Collector App</h1>
 
-      {/* Barcode Scanner */}
-      <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow mb-6">
-        <h2 className="text-xl font-semibold mb-2">Scan Barcode</h2>
-        <BarcodeScannerComponent
-          width={300}
-          height={300}
-          onUpdate={(err, result) => {
-            if (result) handleDetected(result.text);
-          }}
+      {/* Condition filter */}
+      <div className="mb-4">
+        <label className="block mb-1 font-medium">Condition</label>
+        <select
+          value={condition}
+          onChange={(e) => setCondition(e.target.value)}
+          className="border p-2 rounded w-full"
+        >
+          {conditionOptions.map((c) => (
+            <option key={c.value} value={c.value}>{c.label}</option>
+          ))}
+        </select>
+      </div>
+
+      {/* Manual search */}
+      <div className="mb-4">
+        <input
+          type="text"
+          value={manualQuery}
+          onChange={(e) => setManualQuery(e.target.value)}
+          placeholder="Enter search term"
+          className="border p-2 rounded w-full"
         />
+        <button
+          onClick={handleSearch}
+          className="mt-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 w-full"
+        >
+          Search
+        </button>
       </div>
 
-      {/* Manual Search */}
-      <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow mb-6">
-        <h2 className="text-xl font-semibold mb-2">Manual Search</h2>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            className="flex-1 p-2 border rounded"
-            placeholder="Enter item name..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-          <button
-            onClick={handleManualSearch}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-          >
-            Search
-          </button>
-        </div>
+      {/* Barcode input & scanner */}
+      <div className="mb-4">
+        <input
+          type="text"
+          value={barcode}
+          onChange={(e) => setBarcode(e.target.value)}
+          placeholder="Enter barcode (UPC/ISBN)"
+          className="border p-2 rounded w-full"
+        />
+        <button
+          onClick={() => handleLookup(barcode)}
+          className="mt-2 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 w-full"
+        >
+          Lookup
+        </button>
+
+        {/* Inline scanner toggle */}
+        <button
+          onClick={() => setShowScanner(!showScanner)}
+          className="mt-2 px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 w-full"
+        >
+          {showScanner ? "Close Scanner" : "Start Scanner"}
+        </button>
+
+        {/* --- NEW: Inline scanner component */}
+        {showScanner && (
+          <div className="mt-4 border p-2 rounded bg-gray-50">
+            <BarcodeScannerComponent
+              width={400}
+              height={300}
+              onUpdate={(err, result) => {
+                if (result) {
+                  const code = result.text;
+                  setBarcode(code);
+                  handleLookup(code);
+                  setShowScanner(false); // Close scanner after successful scan
+                }
+              }}
+            />
+          </div>
+        )}
       </div>
 
-      {/* Display result */}
-      {loading && (
-        <p className="text-center text-blue-600 font-medium mb-4">Loading...</p>
-      )}
-
-      {error && (
-        <p className="text-center text-red-600 font-medium mb-4">{error}</p>
-      )}
+      {/* Result display */}
+      {loading && <p className="text-center text-blue-600 font-medium mb-4">Loading...</p>}
+      {error && <p className="text-center text-red-600 font-medium mb-4">{error}</p>}
       {result && (
         <div className="max-w-md mx-auto bg-white p-4 rounded-xl shadow mb-6">
-          <h3 className="text-lg font-bold">{result.title || result.query}</h3>
-          {result.code && (
-            <p>
-              {result.identifierType}: {result.code}
-            </p>
-          )}
-          <p>Avg Price: ${result.avgPrice ?? "N/A"}</p>
+          <h3 className="text-lg font-bold">{result.title}</h3>
+          <p>Condition: {result.condition}</p>
+          <p>Avg Price: ${result.avgPrice} {result.totalItems ? `(Based on ${result.totalItems} listings)` : ""}</p>
+          {result.thumbnail && <img src={result.thumbnail} alt={result.title} className="w-24 h-24 object-cover mt-2" />}
           <button
             onClick={() => saveItem(result)}
             className="mt-2 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700"
@@ -120,25 +157,28 @@ function App() {
         </div>
       )}
 
-      {/* Saved List */}
-      {savedItems.length > 0 && (
-        <div className="max-w-md mx-auto bg-white p-4 rounded-xl shadow">
-          <h2 className="text-xl font-semibold mb-2">Saved List</h2>
-          <ul className="space-y-2">
-            {savedItems.map((item, i) => (
-              <li
-                key={i}
-                className="p-2 border rounded flex justify-between items-center"
-              >
-                <span>{item.title || item.query}</span>
-                <span>${item.avgPrice ?? "N/A"}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {/* Saved Items */}
+      <h2 className="text-xl font-bold mt-6 mb-2">Saved Items</h2>
+      <table className="w-full border">
+        <thead>
+          <tr className="bg-gray-100">
+            <th className="border px-2 py-1">Title</th>
+            <th className="border px-2 py-1">Condition</th>
+            <th className="border px-2 py-1">Avg Price</th>
+          </tr>
+        </thead>
+        <tbody>
+          {saved.map((item, idx) => (
+            <tr key={idx}>
+              <td className="border px-2 py-1">{item.title}</td>
+              <td className="border px-2 py-1">{item.condition}</td>
+              <td className="border px-2 py-1">${item.avgPrice}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
-}
+};
 
-export default App; 
+export default App;

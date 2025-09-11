@@ -1,39 +1,49 @@
-// server/ebayAuth.js
 import axios from "axios";
+import dotenv from "dotenv";
+
+dotenv.config();
 
 let cachedToken = null;
-let tokenExpiry = null;
+let tokenExpiry = 0;
 
+/**
+ * Get a valid eBay App OAuth token.
+ * Caches the token in memory until it expires.
+ */
 export async function getEbayAppToken() {
-  // Reuse token if it's still valid
-  if (cachedToken && tokenExpiry && Date.now() < tokenExpiry) {
+  const now = Date.now();
+
+  // Return cached token if valid
+  if (cachedToken && now < tokenExpiry) {
     return cachedToken;
   }
 
-  const clientId = process.env.EBAY_CLIENT_ID;
-  const clientSecret = process.env.EBAY_CLIENT_SECRET;
-
-  const base64 = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
-
   try {
+    const clientId = process.env.EBAY_CLIENT_ID;
+    const clientSecret = process.env.EBAY_CLIENT_SECRET;
+
+    const auth = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+
     const response = await axios.post(
       "https://api.ebay.com/identity/v1/oauth2/token",
       "grant_type=client_credentials&scope=https://api.ebay.com/oauth/api_scope",
       {
         headers: {
-          Authorization: `Basic ${base64}`,
+          Authorization: `Basic ${auth}`,
           "Content-Type": "application/x-www-form-urlencoded",
         },
       }
     );
 
-    cachedToken = response.data.access_token;
-    // expires_in is in seconds → convert to ms
-    tokenExpiry = Date.now() + response.data.expires_in * 1000;
+    const data = response.data;
 
+    cachedToken = data.access_token;
+    tokenExpiry = now + data.expires_in * 1000 - 60000; // Refresh 1 min early
+
+    console.log("[eBayAuth] Token retrieved, expires in", data.expires_in, "seconds");
     return cachedToken;
   } catch (err) {
-    console.error("Failed to fetch eBay token:", err.message);
-    throw new Error("Could not fetch eBay app token");
+    console.error("Failed to get eBay OAuth token:", err.message);
+    throw new Error("eBay OAuth token request failed");
   }
 }
