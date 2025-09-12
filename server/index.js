@@ -12,6 +12,24 @@ const useMock = process.env.USE_MOCK === "true";
 app.use(cors());
 app.use(express.json());
 
+// In-memory saved items
+let savedItems = [];
+
+// ---- Helper: Clean titles ----
+function cleanTitle(title) {
+  if (!title) return "";
+  // Replace punctuation like - or : with space and collapse multiple spaces
+  let cleaned = title.replace(/[-:]+/g, " ").replace(/\s+/g, " ").trim();
+
+  // Trim at "+" if present
+  const plusIndex = cleaned.indexOf("+");
+  if (plusIndex !== -1) {
+    cleaned = cleaned.substring(0, plusIndex).trim();
+  }
+
+  return cleaned;
+}
+
 // ---- Helper: Detect barcode type ----
 function detectIdentifier(code) {
   if (/^\d{13}$/.test(code) && (code.startsWith("978") || code.startsWith("979"))) {
@@ -24,92 +42,76 @@ function detectIdentifier(code) {
   return "UNKNOWN";
 }
 
-// ---- Mock helpers ----
+// --- Mock helpers ---
 function mockLookup(code, condition) {
-  const identifierType = detectIdentifier(code);
-  console.log(`[Mock Lookup] code: ${code}, identifierType: ${identifierType}, condition: ${condition}`);
-  return {
-    code,
-    identifierType,
-    title: "Super Mario Bros NES",
-    avgPrice: 52.4,
-    condition,
-    totalItems: 5,
-    thumbnail: null,
-  };
+  return [
+    { title: "Super Mario Bros NES", price: 52.4 },
+    { title: "Super Mario Bros NES + Extras", price: 55.0 },
+    { title: "Super Mario Bros NES Classic", price: 50.0 },
+  ];
 }
 
 function mockSearch(query, condition) {
-  console.log(`[Mock Search] query: ${query}, condition: ${condition}`);
-  return {
-    query,
-    code: "000000000000",
-    identifierType: "Search",
-    title: `Mock result for ${query}`,
-    avgPrice: 42.0,
-    condition,
-    totalItems: 3,
-    thumbnail: null,
-  };
+  return [
+    { title: `Mock result for ${query}`, price: 42.0 },
+    { title: `Another mock for ${query}`, price: 45.0 },
+  ];
 }
 
-// ---- API Routes ---- //
-
-// Lookup by barcode
+// ---- Lookup API ----
 app.get("/api/lookup/:code", async (req, res) => {
   const { code } = req.params;
   const { condition = "all" } = req.query;
 
-  if (useMock) return res.json(mockLookup(code, condition));
+  if (useMock) return res.json({ matches: mockLookup(code, condition), combinedResult: null });
 
   try {
     const identifierType = detectIdentifier(code);
     const token = await getEbayAppToken();
 
     let url = `https://api.ebay.com/buy/browse/v1/item_summary/search?q=${encodeURIComponent(code)}`;
-    if (condition && condition !== "all") {
-      url += `&filter=conditionIds:${encodeURIComponent(condition)}`;
-    }
+    if (condition !== "all") url += `&filter=conditionIds:${encodeURIComponent(condition)}`;
 
-    console.log("[Lookup] URL:", url);
-    const response = await axios.get(url, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const response = await axios.get(url, { headers: { Authorization: `Bearer ${token}` } });
 
     const items = response.data.itemSummaries || [];
-    if (!items.length) {
-      return res.json({
-        code,
-        identifierType,
-        title: "No items found",
-        avgPrice: "N/A",
-        condition,
-        totalItems: 0,
-        thumbnail: null,
-      });
-    }
+    if (!items.length) return res.json({ matches: [], combinedResult: null });
 
-    const first = items.reduce((shortest, item) => {
+    const cleanedItems = items.map((i) => ({
+      ...i,
+      cleanedTitle: cleanTitle(i.title),
+      priceValue: parseFloat(i.price?.value) || 0,
+    }));
+
+    // Shortest cleaned title
+    const combinedResult = cleanedItems.reduce((shortest, item) => {
       if (!shortest) return item;
-      return item.title.length < shortest.title.length ? item : shortest;
+      return item.cleanedTitle.length < shortest.cleanedTitle.length ? item : shortest;
     }, null);
 
-    const prices = items
-      .map((i) => parseFloat(i.price?.value))
-      .filter((p) => !isNaN(p));
-    const avgPrice =
-      prices.length > 0 ? (prices.reduce((a, b) => a + b, 0) / prices.length).toFixed(2) : "N/A";
+    // Top 5 for debug
+    const matches = cleanedItems.slice(0, 5).map((i) => ({
+      title: i.cleanedTitle,
+      price: i.priceValue,
+    }));
 
-    const thumbnail = first?.image?.imageUrl || first?.image?.[0]?.imageUrl || null;
+    // Average price of top 5
+    const avgPrice =
+      matches.length > 0
+        ? (matches.reduce((sum, i) => sum + i.price, 0) / matches.length).toFixed(2)
+        : "N/A";
 
     res.json({
-      code,
-      identifierType,
-      title: first?.title || "No title found",
-      avgPrice,
-      thumbnail,
-      totalItems: items.length,
-      condition,
+      matches,
+      combinedResult: {
+        title: combinedResult.cleanedTitle,
+        avgPrice,
+        condition,
+        totalItems: items.length,
+        thumbnail: combinedResult.image?.imageUrl || combinedResult.image?.[0]?.imageUrl || null,
+        code,
+        identifierType,
+      },
     });
   } catch (err) {
     console.error("eBay API error:", err.message);
@@ -117,57 +119,53 @@ app.get("/api/lookup/:code", async (req, res) => {
   }
 });
 
-// Manual Search
+// ---- Search API ----
 app.get("/api/search/:query", async (req, res) => {
   const { query } = req.params;
   const { condition = "all" } = req.query;
 
-  if (useMock) return res.json(mockSearch(query, condition));
+  if (useMock) return res.json({ matches: mockSearch(query, condition), combinedResult: null });
 
   try {
     const token = await getEbayAppToken();
     let url = `https://api.ebay.com/buy/browse/v1/item_summary/search?q=${encodeURIComponent(query)}`;
-    if (condition && condition !== "all") {
-      url += `&filter=conditionIds:${encodeURIComponent(condition)}`;
-    }
+    if (condition !== "all") url += `&filter=conditionIds:${encodeURIComponent(condition)}`;
 
-    console.log("[Search] URL:", url);
-    const response = await axios.get(url, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
+    const response = await axios.get(url, { headers: { Authorization: `Bearer ${token}` } });
     const items = response.data.itemSummaries || [];
-    if (!items.length) {
-      return res.json({
-        query,
-        title: "No items found",
-        avgPrice: "N/A",
-        condition,
-        totalItems: 0,
-        thumbnail: null,
-      });
-    }
+    if (!items.length) return res.json({ matches: [], combinedResult: null });
 
-    const first = items.reduce((shortest, item) => {
+    const cleanedItems = items.map((i) => ({
+      ...i,
+      cleanedTitle: cleanTitle(i.title),
+      priceValue: parseFloat(i.price?.value) || 0,
+    }));
+
+    const combinedResult = cleanedItems.reduce((shortest, item) => {
       if (!shortest) return item;
-      return item.title.length < shortest.title.length ? item : shortest;
+      return item.cleanedTitle.length < shortest.cleanedTitle.length ? item : shortest;
     }, null);
 
-    const prices = items
-      .map((i) => parseFloat(i.price?.value))
-      .filter((p) => !isNaN(p));
-    const avgPrice =
-      prices.length > 0 ? (prices.reduce((a, b) => a + b, 0) / prices.length).toFixed(2) : "N/A";
+    const matches = cleanedItems.slice(0, 5).map((i) => ({
+      title: i.cleanedTitle,
+      price: i.priceValue,
+    }));
 
-    const thumbnail = first?.image?.imageUrl || first?.image?.[0]?.imageUrl || null;
+    const avgPrice =
+      matches.length > 0
+        ? (matches.reduce((sum, i) => sum + i.price, 0) / matches.length).toFixed(2)
+        : "N/A";
 
     res.json({
-      query,
-      title: first?.title || "No title found",
-      avgPrice,
-      thumbnail,
-      totalItems: items.length,
-      condition,
+      matches,
+      combinedResult: {
+        title: combinedResult.cleanedTitle,
+        avgPrice,
+        condition,
+        totalItems: items.length,
+        thumbnail: combinedResult.image?.imageUrl || combinedResult.image?.[0]?.imageUrl || null,
+        query,
+      },
     });
   } catch (err) {
     console.error("eBay API error:", err.message);
@@ -175,8 +173,7 @@ app.get("/api/search/:query", async (req, res) => {
   }
 });
 
-// Saved Items (in-memory)
-let savedItems = [];
+// ---- Saved Items ----
 app.post("/api/save", (req, res) => {
   const item = req.body;
   if (!item) return res.status(400).json({ error: "No item provided" });
@@ -187,7 +184,7 @@ app.post("/api/save", (req, res) => {
 
 app.get("/api/saved", (req, res) => res.json(savedItems));
 
-// Start server
+// ---- Start server ----
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
   console.log(`Mock mode: ${useMock ? "ON" : "OFF"}`);

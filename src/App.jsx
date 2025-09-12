@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
-import BarcodeScannerComponent from "react-qr-barcode-scanner"; // Using barcode scanner library
+import BarcodeScannerComponent from "react-qr-barcode-scanner";
 
 const App = () => {
   const [barcode, setBarcode] = useState("");
@@ -20,7 +20,6 @@ const App = () => {
     { value: "good", label: "Good" },
     { value: "acceptable", label: "Acceptable" },
   ];
-
   const handleLookup = async (code) => {
     if (!code) return;
     setLoading(true);
@@ -44,7 +43,7 @@ const App = () => {
         `/api/search/${encodeURIComponent(manualQuery)}?condition=${condition}`
       );
       setResult(res.data);
-      setBarcode(""); // Clear barcode input after manual search
+      setBarcode("");
     } catch {
       setError("Search failed.");
     } finally {
@@ -63,7 +62,7 @@ const App = () => {
 
   return (
     <div className="p-4 max-w-2xl mx-auto">
-      <h1 className="text-2xl font-bold mb-4 text-center">Collector App</h1>
+      <h1 className="text-2xl font-bold mb-4 text-center">Responsive Resale</h1>
 
       {/* Condition filter */}
       <div className="mb-4">
@@ -74,11 +73,12 @@ const App = () => {
           className="border p-2 rounded w-full"
         >
           {conditionOptions.map((c) => (
-            <option key={c.value} value={c.value}>{c.label}</option>
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
           ))}
         </select>
       </div>
-
       {/* Manual search */}
       <div className="mb-4">
         <input
@@ -120,7 +120,6 @@ const App = () => {
           {showScanner ? "Close Scanner" : "Start Scanner"}
         </button>
 
-        {/* --- NEW: Inline scanner component */}
         {showScanner && (
           <div className="mt-4 border p-2 rounded bg-gray-50">
             <BarcodeScannerComponent
@@ -131,7 +130,7 @@ const App = () => {
                   const code = result.text;
                   setBarcode(code);
                   handleLookup(code);
-                  setShowScanner(false); // Close scanner after successful scan
+                  setShowScanner(false);
                 }
               }}
             />
@@ -139,17 +138,44 @@ const App = () => {
         )}
       </div>
 
-      {/* Result display */}
-      {loading && <p className="text-center text-blue-600 font-medium mb-4">Loading...</p>}
-      {error && <p className="text-center text-red-600 font-medium mb-4">{error}</p>}
-      {result && (
+      {/* Debug Table */}
+      {result?.matches?.length > 0 && (
+        <div className="mb-4">
+          <h3 className="text-lg font-bold mb-2">Top Matches (Debug)</h3>
+          <table className="w-full border">
+            <thead>
+              <tr className="bg-gray-100">
+                <th className="border px-2 py-1">Title</th>
+                <th className="border px-2 py-1">Price</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.matches.map((item, idx) => (
+                <tr key={idx}>
+                  <td className="border px-2 py-1">{item.title}</td>
+                  <td className="border px-2 py-1">${item.price}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Combined Result */}
+      {result?.combinedResult && (
         <div className="max-w-md mx-auto bg-white p-4 rounded-xl shadow mb-6">
-          <h3 className="text-lg font-bold">{result.title}</h3>
-          <p>Condition: {result.condition}</p>
-          <p>Avg Price: ${result.avgPrice} {result.totalItems ? `(Based on ${result.totalItems} listings)` : ""}</p>
-          {result.thumbnail && <img src={result.thumbnail} alt={result.title} className="w-24 h-24 object-cover mt-2" />}
+          <h3 className="text-lg font-bold">{result.combinedResult.title}</h3>
+          <p>Condition: {result.combinedResult.condition || "N/A"}</p>
+          <p>Avg Price: ${result.combinedResult.avgPrice}</p>
+          {result.combinedResult.thumbnail && (
+            <img
+              src={result.combinedResult.thumbnail}
+              alt={result.combinedResult.title}
+              className="w-24 h-24 object-cover mt-2"
+            />
+          )}
           <button
-            onClick={() => saveItem(result)}
+            onClick={() => saveItem(result.combinedResult)}
             className="mt-2 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700"
           >
             Save to Collection
